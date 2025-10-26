@@ -20,6 +20,21 @@ app.get('/envelopes', (req, res) => {
     res.status(200).json(expenditure)
 })
 
+app.get('/envelopes/:name', (req, res) => {
+    let name = req.params.name;
+    name = name.charAt(0).toUpperCase() + name.slice(1);
+    const envNeeded = expenditure.find(env => env.name === name);
+
+    if (envNeeded){
+        return res.status(200).send({success: true,
+            message: `Envelope ${envNeeded.name} retrieved successfully`,
+            envNeeded});
+    }else{
+        return res.status(404).send({success: false,
+            error: `Envelope ${envNeeded.name} not found!!! Please check the name and try again.`})
+    }
+})
+
 app.post('/addmoney', (req, res) => {
   const { amount } = req.body;
   const newAmount = Number(amount);
@@ -29,7 +44,7 @@ app.post('/addmoney', (req, res) => {
     env.balance += allocation
   })
   
-  res.status(200).json({message: "Money distributed", expenditure});
+  return res.status(200).json({message: "Money distributed", expenditure});
 })
 
 app.post('/spend/:name', (req, res) => {
@@ -37,43 +52,63 @@ app.post('/spend/:name', (req, res) => {
     expName = expName.charAt(0).toUpperCase() + expName.slice(1);
     const expense = Number(req.body.expense);
 
-    //Check if the name is present
+    //Check if the name is present and if expense is a valid Number
     let namePresent = expenditure.find(env => env.name === expName);
     if(!namePresent){
-        res.sendStatus(404);
-    }else{
+        return res.status(404).json({
+            error: `Envelope ${expName} not found!`
+        });
+    }
+    //Check if number is valid and a positiver integer
+    if (isNaN(expense) || expense <= 0){
+        return res.status(400).json({
+            error: true,
+            message: `Invalid expense amount. Expense must be a positive amount.`
+        })
+    }
         //Check if balance is greater than expense
-        if(namePresent.balance > expense){
+        if(namePresent.balance >= expense){
             namePresent.balance -= expense;
-            res.status(200).json({info: "Transaction successful",
+            return res.status(200).json({
+                info: "Transaction successful",
                 message: "Remaining balance",
                 namePresent
             })
         }else{
-            res.status(400).send({error: "Insufficient funds!!"})
+            return res.status(400).send({error: "Insufficient funds!!"})
         }
-    }
-})
+    })
 
 app.post('/transfer', (req, res) => {
-    let source = req.body.source;
-    let destination = req.body.destination;
-    const amount = Number(req.body.amount);
-    source = source.charAt(0).toUpperCase() + source.slice(1);
-    destination = destination.charAt(0).toUpperCase() + destination.slice(1);
+   const { source, destination, amount } = req.body;
 
-    let checkSource = expenditure.find(env => env.name === source);
-    let checkDestination = expenditure.find(env => env.name === destination);
+    const sourceName = source.charAt(0).toUpperCase() + source.slice(1);
+    const destinationName = destination.charAt(0).toUpperCase() + destination.slice(1);
+    const transferAmount = Number(amount);
+
+    //Check if sourceName, destinationName and transfer Amount is positive.
+    if(!sourceName || !destinationName || isNaN(transferAmount) || transferAmount <= 0){
+        return res.status(400).json({
+            error: true,
+            message: "Invalid input!! Ensure source, destination, a positive transferAmount are provided"
+         })
+    } 
+    //Check if the desired envelopes exists
+    const checkSource = expenditure.find(env => env.name === sourceName);
+    const checkDestination = expenditure.find(env => env.name === destinationName);
     
     if (!checkSource || !checkDestination){
-        res.sendStatus(404);
+        res.status(404).json({
+            error: true,
+            message: 'Source or destination not found, please check and try again!'
+        });
     }else{
-        if(checkSource.balance > amount){
-            checkDestination.balance += amount;
-            checkSource.balance -= amount;
+        if(checkSource.balance >= transferAmount){
+            checkDestination.balance += transferAmount;
+            checkSource.balance -= transferAmount;
             
             res.status(200).json({info: "Transaction done",
-                message: "You transferred $" + amount + " from " + checkSource.name + " account to " + checkDestination.name + " account.", 
+                message: `You transferred $${transferAmount} from ${checkSource.name} account to ${checkDestination.name} account.`, 
                 checkDestination
             })
         }else{
@@ -84,18 +119,22 @@ app.post('/transfer', (req, res) => {
 })
 
 app.put('/reset', (req, res) => {
+    //Tracks if anything was already reset
     let wasReset = false;
+    //Check if the balances are already reset
     expenditure.forEach(env => {
         if(env.balance !== 0){
             env.balance = 0
             wasReset = true
-        }else{
-            res.sendStatus(400);
         }
     })
 
     if (wasReset){
-        res.status(200).json({message: "Successfully reset", expenditure})
+        return res.status(200).json({message: "Successfully reset", 
+            expenditure});
+    }else{
+        return res.status(400).json({message: "All balances are already to 0. Nothing to reset!"})
     }
 })
+
 export default app;
